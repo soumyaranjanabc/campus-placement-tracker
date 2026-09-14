@@ -1,0 +1,49 @@
+name: Deploy
+
+# Triggers a deploy on both hosts by hitting their "Deploy Hook" URLs -
+# a plain POST request, no API tokens or CLI auth needed. Both Render and
+# Vercel let you generate one of these per-service/project from their
+# dashboards (see DEPLOYMENT.md). Store them as repo secrets:
+#   Settings -> Secrets and variables -> Actions -> New repository secret
+#     RENDER_DEPLOY_HOOK_URL
+#     VERCEL_DEPLOY_HOOK_URL
+#
+# If a secret isn't set yet, its step is skipped rather than failing, so
+# this workflow works fine even before you've deployed anything the first
+# time (you do that manually once - see DEPLOYMENT.md).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  deploy-backend:
+    name: Deploy backend (Render)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret not set yet - skipping. See DEPLOYMENT.md."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK_URL"
+          echo "Render deploy triggered."
+
+  deploy-frontend:
+    name: Deploy frontend (Vercel)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel deploy hook
+        env:
+          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK_URL" ]; then
+            echo "VERCEL_DEPLOY_HOOK_URL secret not set yet - skipping. See DEPLOYMENT.md."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK_URL"
+          echo "Vercel deploy triggered."

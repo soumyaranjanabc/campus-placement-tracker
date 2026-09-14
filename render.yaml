@@ -1,0 +1,39 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Lets you deploy the backend by connecting this repo on Render and choosing
+# "New +" → "Blueprint" instead of manually configuring a Web Service.
+# Secrets (marked sync: false) still need to be filled in from the Render
+# dashboard after the first deploy — they're never committed to git.
+
+services:
+  - type: web
+    name: campus-placement-tracker-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: OTP_EXPIRY_MINUTES
+        value: 10
+      - key: OTP_MAX_ATTEMPTS
+        value: 5
+      - key: ALLOWED_EMAIL_DOMAIN
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: MOCK_EMAIL
+        value: "false"
+      - key: CLIENT_URL
+        sync: false

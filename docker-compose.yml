@@ -1,0 +1,45 @@
+# Local sanity check for the exact images that go to Kubernetes.
+# Uses your existing Neon database (cloud) - no local Postgres container,
+# same as the rest of this project.
+#
+# Usage:
+#   cp server/.env.example server/.env   # fill in real values
+#   docker compose up --build
+#   -> frontend: http://localhost:8080
+#   -> backend:  http://localhost:5001/api/health
+#
+# Note: the backend listens on port 5000 *inside* its container (matches the
+# Kubernetes manifests), but is published on host port 5001 below - port
+# 5000 is commonly taken by macOS's AirPlay Receiver, which would otherwise
+# make `docker compose up` fail to bind on a Mac.
+
+services:
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    env_file:
+      - ./server/.env
+    environment:
+      - PORT=5000
+      - CLIENT_URL=http://localhost:8080
+    ports:
+      - "5001:5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:5000/api/health', r => process.exit(r.statusCode===200?0:1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        # Must be reachable from your browser on the host, so this uses the
+        # published host port (5001), not the container-internal port (5000).
+        VITE_API_URL: http://localhost:5001/api
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend

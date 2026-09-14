@@ -1,0 +1,327 @@
+// Campus Placement Tracker - Database Schema
+// PHASE 1: Auth (User + OTP)
+// PHASE 2: Resume Builder + Resume Checker (Resume, ResumeCheck)
+// PHASE 3: Placement Tracker + Study Material (Company, PlacementDrive,
+// Application, StudyMaterial) + real Kaggle-sourced analytics (PlacementRecord)
+// PHASE 4: Feedback (interview experiences) + Quizzes/Assessments
+// (Quiz, Question, QuizAttempt), company-wise
+// More models (Chatbot has no DB model) will be added in later phases via
+// new prisma migrations - existing data will not be touched.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum OtpPurpose {
+  REGISTER
+  LOGIN
+  RESET_PASSWORD
+}
+
+enum ResumeCheckSource {
+  BUILDER
+  UPLOAD
+  PASTE
+}
+
+enum DriveStatus {
+  UPCOMING
+  ONGOING
+  CLOSED
+}
+
+enum ApplicationStatus {
+  INTERESTED
+  APPLIED
+  SHORTLISTED
+  INTERVIEW
+  OFFERED
+  REJECTED
+  WITHDRAWN
+}
+
+enum StudyMaterialType {
+  ARTICLE
+  VIDEO
+  PRACTICE
+  NOTES
+}
+
+enum PlacementOutcome {
+  PLACED
+  NOT_PLACED
+}
+
+enum FeedbackDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum FeedbackResult {
+  SELECTED
+  NOT_SELECTED
+  WAITING
+}
+
+enum QuizDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+model User {
+  id                String   @id @default(uuid())
+  name              String
+  email             String   @unique
+  passwordHash      String
+  role              Role     @default(STUDENT)
+  isVerified        Boolean  @default(false)
+  branch            String?
+  graduationYear    Int?
+  // Cached score from the most recent resume check, so the dashboard's
+  // Readiness Ring doesn't need to re-run analysis on every page load.
+  latestResumeScore Int?
+  // Average of the most recent attempt per quiz (retaking a quiz improves
+  // this). Blended with latestResumeScore into the Readiness Ring - see
+  // authController.computeReadiness().
+  quizAverageScore  Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  resumes      Resume[]
+  resumeChecks ResumeCheck[]
+  applications Application[]
+  feedback     Feedback[]
+  quizAttempts QuizAttempt[]
+
+  @@index([email])
+}
+
+model Resume {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String   @default("Untitled Resume")
+  // { personal: {...}, summary, education[], experience[], projects[], skills[], certifications[] }
+  content   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checks ResumeCheck[]
+
+  @@index([userId])
+}
+
+model ResumeCheck {
+  id            String            @id @default(uuid())
+  userId        String
+  resumeId      String?
+  source        ResumeCheckSource @default(PASTE)
+  targetCompany String?
+  extractedText String            @db.Text
+  score         Int
+  breakdown     Json
+  issues        Json
+  createdAt     DateTime          @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume Resume? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+}
+
+model Otp {
+  id        String     @id @default(uuid())
+  email     String
+  codeHash  String
+  purpose   OtpPurpose @default(REGISTER)
+  expiresAt DateTime
+  consumed  Boolean    @default(false)
+  attempts  Int        @default(0)
+  createdAt DateTime   @default(now())
+
+  @@index([email, purpose])
+}
+
+model Company {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  logoEmoji   String   @default("🏢")
+  sector      String?
+  website     String?
+  description String?
+  minCgpa     Float?
+  // Used by the Resume Checker's company-wise keyword match (replaces the
+  // static companyKeywords.js used in Phase 2).
+  keywords    String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  drives        PlacementDrive[]
+  studyMaterial StudyMaterial[]
+  feedback      Feedback[]
+  quizzes       Quiz[]
+
+  @@index([name])
+}
+
+model PlacementDrive {
+  id                  String      @id @default(uuid())
+  companyId           String
+  role                String
+  ctcLpa              Float?
+  driveDate           DateTime?
+  applicationDeadline DateTime?
+  minCgpa             Float?
+  eligibleBranches    String[]
+  status              DriveStatus @default(UPCOMING)
+  description         String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  applications Application[]
+  feedback     Feedback[]
+
+  @@index([companyId])
+  @@index([status])
+}
+
+model Application {
+  id        String            @id @default(uuid())
+  userId    String
+  driveId   String
+  status    ApplicationStatus @default(INTERESTED)
+  notes     String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, driveId])
+  @@index([userId])
+  @@index([driveId])
+}
+
+model StudyMaterial {
+  id          String            @id @default(uuid())
+  companyId   String?
+  title       String
+  type        StudyMaterialType @default(ARTICLE)
+  url         String
+  description String?
+  createdAt   DateTime          @default(now())
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+}
+
+// Real historical data imported from the Kaggle "Factors Affecting Campus
+// Placement" dataset (benroshan/factors-affecting-campus-placement, 215
+// records). Powers the Placement Analytics view — anonymized, aggregate
+// insights (placement rate by specialization/work-experience/degree type,
+// salary distribution) rather than any individual's private information.
+model PlacementRecord {
+  id                   String           @id @default(uuid())
+  sourceRow            Int              @unique // original sl_no from the Kaggle CSV
+  gender               String
+  sscPercent           Float
+  sscBoard             String
+  hscPercent           Float
+  hscBoard             String
+  hscStream            String
+  degreePercent        Float
+  degreeType           String
+  hasWorkExperience    Boolean
+  employabilityTestPct Float
+  mbaSpecialisation    String
+  mbaPercent           Float
+  status               PlacementOutcome
+  salary               Int?
+  createdAt            DateTime         @default(now())
+
+  @@index([status])
+}
+
+model Feedback {
+  id          String             @id @default(uuid())
+  userId      String
+  companyId   String
+  driveId     String?
+  title       String
+  content     String             @db.Text
+  rating      Int // 1-5 overall experience
+  difficulty  FeedbackDifficulty @default(MEDIUM)
+  result      FeedbackResult     @default(WAITING)
+  isAnonymous Boolean            @default(false)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  drive   PlacementDrive? @relation(fields: [driveId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([userId])
+}
+
+model Quiz {
+  id              String         @id @default(uuid())
+  companyId       String?
+  title           String
+  description     String?
+  difficulty      QuizDifficulty @default(MEDIUM)
+  durationMinutes Int?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  company   Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  questions Question[]
+  attempts  QuizAttempt[]
+
+  @@index([companyId])
+}
+
+model Question {
+  id                String @id @default(uuid())
+  quizId            String
+  prompt            String @db.Text
+  options           String[]
+  correctOptionIndex Int
+  explanation       String? @db.Text
+  order             Int    @default(0)
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId])
+}
+
+model QuizAttempt {
+  id             String   @id @default(uuid())
+  userId         String
+  quizId         String
+  score          Int // number correct
+  totalQuestions Int
+  percentage     Int
+  answers        Json // [{ questionId, selectedIndex, correct }]
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([quizId])
+}

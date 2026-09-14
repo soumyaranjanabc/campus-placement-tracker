@@ -1,0 +1,40 @@
+name: Keep Backend Alive
+
+# Render's free web services spin down after 15 minutes with no inbound
+# traffic (cold start back up takes ~30-60s). Pinging the health check
+# every 10 minutes keeps it warm, so students never hit a slow first
+# request. 750 free instance-hours/month on Render is just enough to cover
+# one service running continuously all month, so this stays within the
+# free tier for a single backend service.
+#
+# Add your deployed backend URL as a repo secret named BACKEND_HEALTH_URL,
+# e.g. https://campus-placement-tracker-api.onrender.com/api/health
+# (Settings -> Secrets and variables -> Actions). Until that secret is set,
+# this workflow just logs a reminder and exits cleanly.
+#
+# Note: this only affects Render's compute spin-down. Neon Postgres uses a
+# separate "autosuspend" mechanism for its free tier that wakes up
+# automatically on the next query - no keep-alive needed for the database.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend health check
+        env:
+          HEALTH_URL: ${{ secrets.BACKEND_HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "BACKEND_HEALTH_URL secret not set yet - nothing to ping. See DEPLOYMENT.md."
+            exit 0
+          fi
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$HEALTH_URL")
+          echo "Health check responded with status $STATUS"
+          if [ "$STATUS" != "200" ]; then
+            echo "::warning::Backend health check did not return 200 (got $STATUS)"
+          fi

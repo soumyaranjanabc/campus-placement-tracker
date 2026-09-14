@@ -1,0 +1,31 @@
+# Ties all manifests together. Usage:
+#   kubectl apply -k k8s/
+#
+# To point at a specific build without editing the deployment files:
+#   cd k8s && kustomize edit set image \
+#     ghcr.io/YOUR_GITHUB_USERNAME/campus-placement-tracker-backend=ghcr.io/YOUR_GITHUB_USERNAME/campus-placement-tracker-backend:abc1234 \
+#     ghcr.io/YOUR_GITHUB_USERNAME/campus-placement-tracker-frontend=ghcr.io/YOUR_GITHUB_USERNAME/campus-placement-tracker-frontend:abc1234
+#   kubectl apply -k k8s/
+#
+# The migration Job and cert-manager Issuer are intentionally NOT listed
+# here - the Job needs a unique name per deploy (see migration-job.yaml) and
+# the Issuer is an optional one-time add-on, so both are applied separately.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: campus-placement-tracker
+
+resources:
+  - namespace.yaml
+  - backend-configmap.yaml
+  - backend-deployment.yaml
+  - backend-service.yaml
+  - backend-hpa.yaml
+  - frontend-deployment.yaml
+  - frontend-service.yaml
+  - ingress.yaml
+
+# backend-secret is intentionally excluded from resources above - apply it
+# separately (see backend-secret.example.yaml) so `kubectl apply -k` never
+# risks overwriting secrets with placeholder values from a stray edit.

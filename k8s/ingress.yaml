@@ -1,0 +1,40 @@
+# Requires an ingress controller (nginx-ingress recommended - works the same
+# whether you're on k3s, GKE, EKS, AKS, or kind) and, for the TLS block,
+# cert-manager with the ClusterIssuer from cert-manager-issuer.yaml applied
+# first. See K8S_DEPLOYMENT.md for install commands. If you kept k3s's
+# built-in Traefik instead of installing nginx-ingress, change
+# ingressClassName below to "traefik" and drop the cert-manager annotation
+# (Traefik needs a different TLS setup).
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: campus-placement-tracker
+  namespace: campus-placement-tracker
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "5m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - your-domain.example.com
+      secretName: campus-placement-tracker-tls
+  rules:
+    - host: your-domain.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 5000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

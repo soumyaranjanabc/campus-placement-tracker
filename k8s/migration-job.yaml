@@ -1,0 +1,28 @@
+# Template - the deploy workflow substitutes ${JOB_SUFFIX} (git SHA) and
+# ${IMAGE} before applying, since Kubernetes Jobs are immutable and each
+# deploy needs a uniquely-named one. To run manually instead:
+#
+#   sed -e "s/\${JOB_SUFFIX}/manual-$(date +%s)/" \
+#       -e "s#\${IMAGE}#ghcr.io/YOUR_GITHUB_USERNAME/campus-placement-tracker-backend:latest#" \
+#       k8s/migration-job.yaml | kubectl apply -f -
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate-${JOB_SUFFIX}
+  namespace: campus-placement-tracker
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ${IMAGE}
+          command: ["npx", "prisma", "migrate", "deploy"]
+          envFrom:
+            - configMapRef:
+                name: backend-config
+            - secretRef:
+                name: backend-secret
